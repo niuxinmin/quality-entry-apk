@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">品质录入</string>
+    <string name="hint_server">输入厂内服务器地址</string>
+    <string name="hint_example">例如 http://192.168.1.50:8765</string>
+    <string name="btn_connect">连接并进入</string>
+    <string name="settings">设置地址</string>
+    <string name="reload">刷新</string>
+    <string name="invalid_url">请输入以 http:// 或 https:// 开头的地址</string>
+</resources>
