@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 允许局域网 HTTP 明文访问厂内服务器 -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
