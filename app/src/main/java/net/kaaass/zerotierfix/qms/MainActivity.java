@@ -1,5 +1,7 @@
 package net.kaaass.zerotierfix.qms;
 
+import net.kaaass.zerotierfix.R;
+
 import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
