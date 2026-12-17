@@ -467,6 +467,8 @@ public class MainActivity extends Activity {
      * 选第一个能连通的加载。这样 WiFi 与移动数据切换时无需手动改地址。
      */
     private void pickAndLoad() {
+        // 自动重探时若用户正在设置页，不要抢走界面
+        if (setupPanel != null && setupPanel.getVisibility() == View.VISIBLE) return;
         final List<String> candidates = new ArrayList<>();
         addCandidate(candidates, getActiveUrl());
         addCandidate(candidates, getSavedUrl());
@@ -485,10 +487,11 @@ public class MainActivity extends Activity {
                 if (chosen != null) {
                     saveActive(chosen);
                     updateZtStatus(chosen.startsWith("http://10.174")
-                            ? "已通过安全网络连上厂内服务器" : "已连上厂内服务器");
+                            ? "已通过安全网络连上厂内服务器"
+                            : "厂内 WiFi 直连成功（其它网络需 ZeroTier 后台授权）");
                     load(chosen);
                 } else {
-                    updateZtStatus("服务器连不上：检查 VPN 授权与 ZeroTier 后台 Auth");
+                    updateZtStatus("服务器连不上：厂内查电脑服务/WiFi；其它网络需 VPN 授权 + ZeroTier 后台 Auth");
                     Toast.makeText(MainActivity.this,
                             "服务器连不上：请确认电脑服务在运行、VPN 已授权，或点『设置』检查地址",
                             Toast.LENGTH_LONG).show();
@@ -549,7 +552,10 @@ public class MainActivity extends Activity {
     }
 
     private String getSavedUrl() {
-        return getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_URL, "");
+        String saved = getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_URL, "");
+        if (!TextUtils.isEmpty(saved)) return saved;
+        // 厂内 WiFi 地址同样预置：卸载重装后无需手动填写，任何情况下都能直连录入
+        return "http://192.168.1.227:8765";
     }
 
     private String getSavedWanUrl() {
