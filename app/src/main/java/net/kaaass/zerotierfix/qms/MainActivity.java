@@ -14,6 +14,7 @@ import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.preference.PreferenceManager;
 import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.util.Log;
@@ -28,11 +29,13 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 
 import net.kaaass.zerotierfix.service.ZeroTierOneService;
+import net.kaaass.zerotierfix.util.Constants;
 import net.kaaass.zerotierfix.util.NetworkIdUtils;
 
 import java.io.File;
@@ -60,6 +63,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private LinearLayout setupPanel;
+    private TextView ztStatus;
     private EditText edtUrl;
     private EditText edtWan;
     private ValueCallback<Uri[]> filePathCallback;
@@ -121,6 +125,17 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         root.addView(setupPanel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // 联网状态条：一眼看出 VPN 授权 / ZT 连接 / 服务器探测处于哪一步
+        ztStatus = new TextView(this);
+        ztStatus.setTextSize(11);
+        ztStatus.setTextColor(0xFF555555);
+        ztStatus.setBackgroundColor(0xFFF2F4F8);
+        ztStatus.setPadding(dp(12), dp(4), dp(12), dp(4));
+        root.addView(ztStatus, 1, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        updateZtStatus("正在准备安全连接…");
+
         setContentView(root);
         showLastCrash(root);
 
@@ -140,6 +155,16 @@ public class MainActivity extends Activity {
 
         // 界面先稳定显示，再后台请求 VPN / 启动 ZeroTier；任何异常都不拖累录入页
         web.postDelayed(this::ensureZt, 500);
+    }
+
+    private void updateZtStatus(String s) {
+        runOnUiThread(() -> {
+            try {
+                if (ztStatus != null) ztStatus.setText("联网状态：" + s);
+                CrashLogger.trace(MainActivity.this, "STATUS: " + s);
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     /** 上次若崩溃，直接在界面顶部显示堆栈，便于截图定位 */
@@ -170,25 +195,32 @@ public class MainActivity extends Activity {
             Intent prepare = VpnService.prepare(this);
             if (prepare != null) {
                 CrashLogger.trace(this, "VPN authorization required");
+                updateZtStatus("等待 VPN 授权（弹窗请点确定 / 允许）");
                 startActivityForResult(prepare, REQ_VPN);
             } else {
                 CrashLogger.trace(this, "VPN already authorized");
+                updateZtStatus("VPN 已授权，正在连接厂内网络");
                 startZtService();
             }
         } catch (Throwable t) {
             Log.w(TAG, "ensureZt failed", t);
             CrashLogger.trace(this, "ensureZt FAILED: " + t);
+            updateZtStatus("VPN 初始化异常，仅厂内 WiFi 可用");
         }
     }
 
     private void startZtService() {
         new Thread(() -> {
             try {
+                // ZerotierFix 默认禁止在移动数据下运行；QMS 要求任意网络可用，强制打开
+                PreferenceManager.getDefaultSharedPreferences(MainActivity.this).edit()
+                        .putBoolean(Constants.PREF_NETWORK_USE_CELLULAR_DATA, true).apply();
                 long netId = NetworkIdUtils.hexStringToLong(ZT_NETWORK_ID);
                 Intent i = new Intent(MainActivity.this, ZeroTierOneService.class);
                 i.putExtra(ZeroTierOneService.ZT1_NETWORK_ID, netId);
                 startService(i);
                 CrashLogger.trace(MainActivity.this, "ZT service started");
+                updateZtStatus("已发起安全连接，等待厂内网络就绪");
                 // 隧道建立需要几秒，之后自动重探一次，避免用户看到错误页还要手动点刷新
                 web.postDelayed(() -> {
                     try {
@@ -340,8 +372,10 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_VPN) {
             CrashLogger.trace(this, "VPN result=" + resultCode);
             if (resultCode == Activity.RESULT_OK) {
+                updateZtStatus("VPN 已授权，正在连接厂内网络");
                 startZtService();
             } else {
+                updateZtStatus("未允许 VPN：仅厂内 WiFi 可用，重开 APP 可再授权");
                 Toast.makeText(this, "未允许 VPN：其它 WiFi/流量下连不上厂内，重开 APP 可再次允许",
                         Toast.LENGTH_LONG).show();
             }
@@ -403,8 +437,11 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (chosen != null) {
                     saveActive(chosen);
+                    updateZtStatus(chosen.startsWith("http://10.174")
+                            ? "已通过安全网络连上厂内服务器" : "已连上厂内服务器");
                     load(chosen);
                 } else {
+                    updateZtStatus("服务器连不上：检查 VPN 授权与 ZeroTier 后台 Auth");
                     Toast.makeText(MainActivity.this,
                             "服务器连不上：请确认电脑服务在运行、VPN 已授权，或点『设置』检查地址",
                             Toast.LENGTH_LONG).show();
