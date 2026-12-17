@@ -189,6 +189,14 @@ public class MainActivity extends Activity {
                 i.putExtra(ZeroTierOneService.ZT1_NETWORK_ID, netId);
                 startService(i);
                 CrashLogger.trace(MainActivity.this, "ZT service started");
+                // 隧道建立需要几秒，之后自动重探一次，避免用户看到错误页还要手动点刷新
+                web.postDelayed(() -> {
+                    try {
+                        CrashLogger.trace(MainActivity.this, "auto reprobe after ZT start");
+                        pickAndLoad();
+                    } catch (Throwable ignored) {
+                    }
+                }, 6000);
             } catch (Throwable t) {
                 Log.w(TAG, "startZtService failed", t);
                 CrashLogger.trace(MainActivity.this, "ZT start FAILED: " + t);
