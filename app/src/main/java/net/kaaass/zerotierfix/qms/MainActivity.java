@@ -10,11 +10,13 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -29,6 +31,9 @@ import android.widget.LinearLayout;
 import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
+
+import net.kaaass.zerotierfix.service.ZeroTierOneService;
+import net.kaaass.zerotierfix.util.NetworkIdUtils;
 
 import java.io.File;
 import java.io.IOException;
@@ -48,6 +53,10 @@ public class MainActivity extends Activity {
     private static final String KEY_URL_ACTIVE = "server_url_active"; // 上次连通的地址
     private static final int REQ_FILE = 1001;
     private static final int REQ_CAMERA_PERM = 1002;
+    private static final int REQ_VPN = 1003;
+    private static final String TAG = "QmsMain";
+    /** 厂内 ZeroTier 网络 ID（16 位十六进制） */
+    private static final String ZT_NETWORK_ID = "3b19b3a7168079d5";
 
     private WebView web;
     private LinearLayout setupPanel;
@@ -59,6 +68,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CrashLogger.trace(this, "MainActivity.onCreate");
 
         web = new WebView(this);
         configureWebView(web);
@@ -112,6 +122,7 @@ public class MainActivity extends Activity {
         root.addView(setupPanel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+        showLastCrash(root);
 
         // 声明了 CAMERA 权限就必须运行时申请，否则系统相机 Intent 会被拒绝启动
         if (Build.VERSION.SDK_INT >= 23
@@ -126,6 +137,63 @@ public class MainActivity extends Activity {
             edtWan.setText(getSavedWanUrl());
             pickAndLoad();
         }
+
+        // 界面先稳定显示，再后台请求 VPN / 启动 ZeroTier；任何异常都不拖累录入页
+        web.postDelayed(this::ensureZt, 500);
+    }
+
+    /** 上次若崩溃，直接在界面顶部显示堆栈，便于截图定位 */
+    private void showLastCrash(LinearLayout root) {
+        String crash = CrashLogger.lastCrash(this);
+        if (TextUtils.isEmpty(crash)) return;
+        android.widget.TextView tv = new android.widget.TextView(this);
+        tv.setText("上次启动异常（请截图发给管理员）：\n" + crash);
+        tv.setTextColor(0xFFB00020);
+        tv.setTextSize(10);
+        tv.setBackgroundColor(0xFFFFF0F0);
+        tv.setPadding(dp(8), dp(8), dp(8), dp(8));
+        tv.setMaxLines(12);
+        tv.setVerticalScrollBarEnabled(true);
+        tv.setMovementMethod(android.text.method.ScrollingMovementMethod.getInstance());
+        root.addView(tv, 0, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(150)));
+        CrashLogger.clearCrash(this);
+    }
+
+    /**
+     * ZeroTier 尽力启动：VPN 授权是 Android 强制弹窗，无法静默。
+     * 全流程 Throwable 兜底，ZT 起不来时录入界面仍可用（厂内 WiFi 直连）。
+     */
+    private void ensureZt() {
+        try {
+            CrashLogger.trace(this, "ensureZt begin");
+            Intent prepare = VpnService.prepare(this);
+            if (prepare != null) {
+                CrashLogger.trace(this, "VPN authorization required");
+                startActivityForResult(prepare, REQ_VPN);
+            } else {
+                CrashLogger.trace(this, "VPN already authorized");
+                startZtService();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "ensureZt failed", t);
+            CrashLogger.trace(this, "ensureZt FAILED: " + t);
+        }
+    }
+
+    private void startZtService() {
+        new Thread(() -> {
+            try {
+                long netId = NetworkIdUtils.hexStringToLong(ZT_NETWORK_ID);
+                Intent i = new Intent(MainActivity.this, ZeroTierOneService.class);
+                i.putExtra(ZeroTierOneService.ZT1_NETWORK_ID, netId);
+                startService(i);
+                CrashLogger.trace(MainActivity.this, "ZT service started");
+            } catch (Throwable t) {
+                Log.w(TAG, "startZtService failed", t);
+                CrashLogger.trace(MainActivity.this, "ZT start FAILED: " + t);
+            }
+        }, "qms-zt-start").start();
     }
 
     private LinearLayout buildToolbar() {
@@ -261,6 +329,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VPN) {
+            CrashLogger.trace(this, "VPN result=" + resultCode);
+            if (resultCode == Activity.RESULT_OK) {
+                startZtService();
+            } else {
+                Toast.makeText(this, "未允许 VPN：其它 WiFi/流量下连不上厂内，重开 APP 可再次允许",
+                        Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (requestCode != REQ_FILE || filePathCallback == null) return;
         Uri[] results = null;
         if (resultCode == Activity.RESULT_OK) {

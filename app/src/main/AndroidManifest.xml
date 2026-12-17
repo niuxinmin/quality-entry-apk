@@ -35,27 +35,27 @@
             </intent-filter>
         </service>
 
-        <!-- 启动入口：先建立 ZeroTier 连接，再进入录入界面 -->
+        <!-- 启动入口：直接进录入界面（最稳），ZeroTier 在该 Activity 内后台尽力启动 -->
         <activity
-            android:name=".qms.ZtLaunchActivity"
+            android:name=".qms.MainActivity"
             android:label="@string/app_name"
-            android:theme="@style/AppTheme"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
             android:exported="true"
-            android:configChanges="orientation|screenSize|keyboardHidden">
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
-        <!-- 品质录入主界面（WebView） -->
+        <!-- 旧引导页：保留但不作为入口，避免任何异常拖累启动 -->
         <activity
-            android:name=".qms.MainActivity"
+            android:name=".qms.ZtLaunchActivity"
             android:label="@string/app_name"
-            android:theme="@style/AppTheme"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
             android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:windowSoftInputMode="adjustResize" />
+            android:configChanges="orientation|screenSize|keyboardHidden" />
 
         <!-- FileProvider：相机拍照写文件 -->
         <provider
