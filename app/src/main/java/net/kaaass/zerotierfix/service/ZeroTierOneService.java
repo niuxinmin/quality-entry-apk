@@ -51,7 +51,9 @@ import net.kaaass.zerotierfix.events.VirtualNetworkConfigReplyEvent;
 import net.kaaass.zerotierfix.events.VirtualNetworkConfigRequestEvent;
 import net.kaaass.zerotierfix.model.AppNode;
 import net.kaaass.zerotierfix.model.MoonOrbit;
+import net.kaaass.zerotierfix.model.DaoSession;
 import net.kaaass.zerotierfix.model.Network;
+import net.kaaass.zerotierfix.model.NetworkConfig;
 import net.kaaass.zerotierfix.model.NetworkDao;
 import net.kaaass.zerotierfix.model.type.DNSMode;
 import net.kaaass.zerotierfix.ui.NetworkListActivity;
@@ -724,8 +726,31 @@ public class ZeroTierOneService extends VpnService implements Runnable, EventLis
             var matchedNetwork = networkDao.queryBuilder()
                     .where(NetworkDao.Properties.NetworkId.eq(networkId))
                     .list();
-            if (matchedNetwork.size() != 1) {
-                throw new IllegalStateException("Database is inconsistent");
+            // QMS 内置版兜底：首次启动 / 服务被系统重启 / 配置库被清空时，
+            // 按上游 JoinNetworkFragment 的方式补建配置，绝不抛异常杀掉整个进程
+            if (matchedNetwork.isEmpty()) {
+                try {
+                    DaoSession session = ((ZerotierFixApplication) getApplication()).getDaoSession();
+                    NetworkConfig cfg = new NetworkConfig();
+                    cfg.setId(networkId);
+                    cfg.setRouteViaZeroTier(false);
+                    cfg.setDnsMode(0);
+                    cfg.setUseCustomDNS(false);
+                    session.getNetworkConfigDao().insert(cfg);
+                    Network n = new Network();
+                    n.setNetworkId(networkId);
+                    n.setNetworkIdStr(String.format("%016x", networkId));
+                    n.setNetworkConfigId(networkId);
+                    networkDao.insert(n);
+                    matchedNetwork = networkDao.queryBuilder()
+                            .where(NetworkDao.Properties.NetworkId.eq(networkId)).list();
+                } catch (Throwable t) {
+                    Log.e(TAG, "auto create network config failed", t);
+                }
+            }
+            if (matchedNetwork.isEmpty()) {
+                Log.e(TAG, "Database is inconsistent, skip config update");
+                return 0;
             }
             var network = matchedNetwork.get(0);
             // 根据当前网络状态确定更改配置的行为

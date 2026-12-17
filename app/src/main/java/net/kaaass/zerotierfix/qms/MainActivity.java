@@ -34,6 +34,11 @@ import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 
+import net.kaaass.zerotierfix.ZerotierFixApplication;
+import net.kaaass.zerotierfix.model.DaoSession;
+import net.kaaass.zerotierfix.model.Network;
+import net.kaaass.zerotierfix.model.NetworkConfig;
+import net.kaaass.zerotierfix.model.NetworkDao;
 import net.kaaass.zerotierfix.service.ZeroTierOneService;
 import net.kaaass.zerotierfix.util.Constants;
 import net.kaaass.zerotierfix.util.NetworkIdUtils;
@@ -216,6 +221,12 @@ public class MainActivity extends Activity {
                 PreferenceManager.getDefaultSharedPreferences(MainActivity.this).edit()
                         .putBoolean(Constants.PREF_NETWORK_USE_CELLULAR_DATA, true).apply();
                 long netId = NetworkIdUtils.hexStringToLong(ZT_NETWORK_ID);
+                // ZerotierFix 要求 DAO 中先有该网络配置，否则 native 回调
+                // onNetworkConfigurationUpdated 会抛 Database is inconsistent 杀掉整个进程
+                if (!ensureZtNetwork(netId)) {
+                    updateZtStatus("ZT 配置库不可用，仅厂内 WiFi 可用");
+                    return;
+                }
                 Intent i = new Intent(MainActivity.this, ZeroTierOneService.class);
                 i.putExtra(ZeroTierOneService.ZT1_NETWORK_ID, netId);
                 startService(i);
@@ -234,6 +245,42 @@ public class MainActivity extends Activity {
                 CrashLogger.trace(MainActivity.this, "ZT start FAILED: " + t);
             }
         }, "qms-zt-start").start();
+    }
+
+    /**
+     * 按 ZerotierFix 上游 JoinNetworkFragment 的方式预置网络配置。
+     * 不做这一步直接 startService 会在 native Node.join 回调时因 DAO 查不到记录而崩溃。
+     */
+    private boolean ensureZtNetwork(long netId) {
+        try {
+            DaoSession session = ((ZerotierFixApplication) getApplication()).getDaoSession();
+            if (session == null) {
+                CrashLogger.trace(this, "greenDAO session null, skip ZT start");
+                return false;
+            }
+            NetworkDao dao = session.getNetworkDao();
+            if (dao.queryBuilder().where(NetworkDao.Properties.NetworkId.eq(netId)).list().isEmpty()) {
+                NetworkConfig config = new NetworkConfig();
+                config.setId(netId);
+                config.setRouteViaZeroTier(false);
+                config.setDnsMode(0);
+                config.setUseCustomDNS(false);
+                session.getNetworkConfigDao().insert(config);
+                Network network = new Network();
+                network.setNetworkId(netId);
+                network.setNetworkIdStr(ZT_NETWORK_ID);
+                network.setNetworkConfigId(netId);
+                dao.insert(network);
+                CrashLogger.trace(this, "ZT network config inserted");
+            } else {
+                CrashLogger.trace(this, "ZT network config already present");
+            }
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "ensureZtNetwork failed", t);
+            CrashLogger.trace(this, "ZT DB prepare FAILED: " + t);
+            return false;
+        }
     }
 
     private LinearLayout buildToolbar() {
