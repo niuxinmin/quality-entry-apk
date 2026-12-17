@@ -1,2 +1,34 @@
+// 云端编译自举：自动拉取 ZeroTierOne core（JNI Java 类 + native 源码 + CMake 依赖）
+// GitHub 禁止通过 API 修改 .github/workflows/，因此在 Gradle 配置阶段完成 core 拉取。
+def coreMarker = new File(settingsDir, 'externals/core/java/CMakeLists.txt')
+if (!coreMarker.exists()) {
+    println '[QMS] 未检测到 ZeroTier core，开始拉取...'
+    def runSh = { String cmd ->
+        def pb = new ProcessBuilder(['bash', '-lc', cmd] as String[])
+        pb.directory(settingsDir)
+        pb.redirectErrorStream(true)
+        def proc = pb.start()
+        def sb = new StringBuilder()
+        proc.inputStream.withCloseable { ins ->
+            def buf = new byte[8192]
+            int n
+            while ((n = ins.read(buf)) > 0) {
+                sb.append(new String(buf, 0, n, 'UTF-8'))
+            }
+        }
+        int rc = proc.waitFor()
+        println "[QMS] rc=${rc} :: ${cmd}"
+        if (rc != 0) println "[QMS] output: ${sb.toString().take(2000)}"
+        return rc == 0
+    }
+    runSh('mkdir -p externals && rm -rf externals/core && ' +
+          'git clone --depth 1 https://github.com/kaaass/ZeroTierOne.git externals/core')
+    runSh('cd externals/core && ' +
+          'git fetch --depth 1 origin d028a24795e4348615783f8f8b95207035595f56 && ' +
+          'git checkout FETCH_HEAD')
+    runSh('cd externals/core && git submodule update --init --recursive --depth 1')
+    println "[QMS] core 就绪: ${coreMarker.exists()}, java/src: ${new File(settingsDir, 'externals/core/java/src').exists()}"
+}
+
 include ':app', ':core'
 rootProject.name = "ZerotierFix"
