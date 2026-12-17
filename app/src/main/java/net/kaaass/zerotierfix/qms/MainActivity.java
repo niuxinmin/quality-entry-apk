@@ -235,6 +235,8 @@ public class MainActivity extends Activity {
                 // 隧道建立需要几秒，之后自动重探一次，避免用户看到错误页还要手动点刷新
                 web.postDelayed(() -> {
                     try {
+                        // 用户正在设置页时，自动重探不要抢走界面
+                        if (setupPanel != null && setupPanel.getVisibility() == View.VISIBLE) return;
                         CrashLogger.trace(MainActivity.this, "auto reprobe after ZT start");
                         pickAndLoad();
                     } catch (Throwable ignored) {
@@ -467,8 +469,6 @@ public class MainActivity extends Activity {
      * 选第一个能连通的加载。这样 WiFi 与移动数据切换时无需手动改地址。
      */
     private void pickAndLoad() {
-        // 自动重探时若用户正在设置页，不要抢走界面
-        if (setupPanel != null && setupPanel.getVisibility() == View.VISIBLE) return;
         final List<String> candidates = new ArrayList<>();
         addCandidate(candidates, getActiveUrl());
         addCandidate(candidates, getSavedUrl());
