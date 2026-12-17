@@ -10,14 +10,30 @@ android {
         applicationId "com.quality.qms"
         minSdk 21
         targetSdk 34
-        versionCode 3
-        versionName "1.2"
+        versionCode 4
+        versionName "1.3"
+    }
+
+    // 固定签名：保证每次云编译签名一致，自动更新才能覆盖安装成功。
+    // 密钥库随工程提交到仓库（厂内自用签名，仅用于保证更新连续性）。
+    signingConfigs {
+        fixed {
+            storeFile file('qms-release.jks')
+            storePassword 'Qms2026Fixed!'
+            keyAlias 'qms'
+            keyPassword 'Qms2026Fixed!'
+        }
     }
 
     buildTypes {
+        debug {
+            // workflow 跑的是 assembleDebug，必须让 debug 版也用固定签名
+            signingConfig signingConfigs.fixed
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.fixed
         }
     }
     compileOptions {
