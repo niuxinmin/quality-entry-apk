@@ -1,11 +1,14 @@
 package com.quality.qms;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
@@ -27,19 +30,27 @@ import androidx.core.content.FileProvider;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
 
     private static final String PREF = "qms_pref";
-    private static final String KEY_URL = "server_url";
+    private static final String KEY_URL = "server_url";        // 厂内 WiFi 地址
+    private static final String KEY_URL_WAN = "server_url_wan"; // 外网/移动数据地址（ZeroTier）
+    private static final String KEY_URL_ACTIVE = "server_url_active"; // 上次连通的地址
     private static final int REQ_FILE = 1001;
+    private static final int REQ_CAMERA_PERM = 1002;
 
     private WebView web;
     private LinearLayout setupPanel;
     private EditText edtUrl;
+    private EditText edtWan;
     private ValueCallback<Uri[]> filePathCallback;
     private Uri cameraUri;
 
@@ -56,9 +67,9 @@ public class MainActivity extends Activity {
         setupPanel.setPadding(pad, pad, pad, pad);
 
         android.widget.TextView tip = new android.widget.TextView(this);
-        tip.setText("品质数据录入系统\n\n首次使用，请输入厂内服务器地址。\n地址只保存在本手机，数据仍存在厂内电脑。");
-        tip.setTextSize(16);
-        tip.setPadding(0, 0, 0, dp(24));
+        tip.setText("品质数据录入系统\n\n厂内填第一个，任何外网/其它 WiFi 填第二个。\n每次打开会自动选能连通的那个。\n地址只存本手机，数据仍在厂内电脑。");
+        tip.setTextSize(15);
+        tip.setPadding(0, 0, 0, dp(20));
         setupPanel.addView(tip);
 
         edtUrl = new EditText(this);
@@ -67,6 +78,19 @@ public class MainActivity extends Activity {
         edtUrl.setTextSize(15);
         edtUrl.setPadding(dp(12), dp(12), dp(12), dp(12));
         setupPanel.addView(edtUrl);
+
+        android.widget.TextView wanLabel = new android.widget.TextView(this);
+        wanLabel.setText("外网 / 任意网络地址（选填，公网域名或穿透地址）");
+        wanLabel.setTextSize(13);
+        wanLabel.setPadding(dp(4), dp(14), 0, dp(6));
+        setupPanel.addView(wanLabel);
+
+        edtWan = new EditText(this);
+        edtWan.setHint(getString(R.string.hint_wan_example));
+        edtWan.setSingleLine(true);
+        edtWan.setTextSize(15);
+        edtWan.setPadding(dp(12), dp(12), dp(12), dp(12));
+        setupPanel.addView(edtWan);
 
         Button btn = new Button(this);
         btn.setText(R.string.btn_connect);
@@ -87,12 +111,18 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
 
-        String url = getSavedUrl();
-        if (TextUtils.isEmpty(url)) {
+        // 声明了 CAMERA 权限就必须运行时申请，否则系统相机 Intent 会被拒绝启动
+        if (Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA_PERM);
+        }
+
+        if (TextUtils.isEmpty(getSavedUrl()) && TextUtils.isEmpty(getSavedWanUrl())) {
             showSetup();
         } else {
-            edtUrl.setText(url);
-            load(url);
+            edtUrl.setText(getSavedUrl());
+            edtWan.setText(getSavedWanUrl());
+            pickAndLoad();
         }
     }
 
@@ -112,7 +142,8 @@ public class MainActivity extends Activity {
         bar.addView(title);
 
         Button reload = toolbarBtn("刷新");
-        reload.setOnClickListener(v -> web.reload());
+        // 重新探测，WiFi <-> 移动数据切换后能自动换到可用地址
+        reload.setOnClickListener(v -> pickAndLoad());
         bar.addView(reload);
 
         Button setting = toolbarBtn("设置");
@@ -169,38 +200,53 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView webView,
                                              ValueCallback<Uri[]> callback,
                                              FileChooserParams params) {
+                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
                 filePathCallback = callback;
-                openFileChooser();
+                // 网页 <input capture> 直接调相机，普通文件框给"拍照 / 选文件"选择器
+                if (params != null && params.isCaptureEnabled()) openCameraOnly();
+                else openFileChooser();
                 return true;
             }
         });
     }
 
-    private void openFileChooser() {
+    private Intent buildCameraIntent() {
         Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-        if (camera.resolveActivity(getPackageManager()) != null) {
-            try {
-                File dir = new File(getCacheDir(), "camera");
-                if (!dir.exists()) dir.mkdirs();
-                String name = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(new Date()) + ".jpg";
-                File photo = new File(dir, name);
-                cameraUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", photo);
-                camera.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri);
-                camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            } catch (Exception e) {
-                cameraUri = null;
-            }
+        if (camera.resolveActivity(getPackageManager()) == null) return null;
+        try {
+            File dir = new File(getCacheDir(), "camera");
+            if (!dir.exists()) dir.mkdirs();
+            String name = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(new Date()) + ".jpg";
+            File photo = new File(dir, name);
+            cameraUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", photo);
+            camera.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri);
+            camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            return camera;
+        } catch (Exception e) {
+            cameraUri = null;
+            return null;
         }
+    }
 
+    private void openCameraOnly() {
+        Intent camera = buildCameraIntent();
+        if (camera == null) { openFileChooser(); return; }
+        try {
+            startActivityForResult(camera, REQ_FILE);
+        } catch (Exception e) {
+            Toast.makeText(this, "无法打开相机，请改用文件选择", Toast.LENGTH_SHORT).show();
+            openFileChooser();
+        }
+    }
+
+    private void openFileChooser() {
+        Intent camera = buildCameraIntent();
         Intent gallery = new Intent(Intent.ACTION_GET_CONTENT);
         gallery.setType("*/*");
         gallery.addCategory(Intent.CATEGORY_OPENABLE);
-
-        Intent[] intents = cameraUri != null
-                ? new Intent[]{camera, gallery} : new Intent[]{gallery};
-        Intent chooser = Intent.createChooser(intents[intents.length - 1], "选择照片或文件");
-        if (intents.length > 1) {
-            chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{intents[0]});
+        Intent chooser = Intent.createChooser(gallery, "拍照或选择文件");
+        if (camera != null) {
+            chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{camera});
         }
         try {
             startActivityForResult(chooser, REQ_FILE);
@@ -228,31 +274,123 @@ public class MainActivity extends Activity {
     }
 
     private void connect() {
-        String url = edtUrl.getText().toString().trim();
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+        String lan = normalizeUrl(edtUrl.getText().toString());
+        String wan = normalizeUrl(edtWan.getText().toString());
+        if ((!TextUtils.isEmpty(lan) && !validUrl(lan))
+                || (!TextUtils.isEmpty(wan) && !validUrl(wan))) {
             Toast.makeText(this, R.string.invalid_url, Toast.LENGTH_SHORT).show();
             return;
         }
-        while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
-        getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_URL, url).apply();
-        load(url);
+        if (TextUtils.isEmpty(lan) && TextUtils.isEmpty(wan)) {
+            Toast.makeText(this, "请至少填写一个服务器地址", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+                .putString(KEY_URL, lan)
+                .putString(KEY_URL_WAN, wan)
+                .remove(KEY_URL_ACTIVE)
+                .apply();
+        pickAndLoad();
+    }
+
+    /**
+     * 按「上次连通的地址 -> 厂内 WiFi 地址 -> 外网/移动数据地址」顺序探测，
+     * 选第一个能连通的加载。这样 WiFi 与移动数据切换时无需手动改地址。
+     */
+    private void pickAndLoad() {
+        final List<String> candidates = new ArrayList<>();
+        addCandidate(candidates, getActiveUrl());
+        addCandidate(candidates, getSavedUrl());
+        addCandidate(candidates, getSavedWanUrl());
+        if (candidates.isEmpty()) { showSetup(); return; }
+
+        Toast.makeText(this, "正在连接服务器…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String ok = null;
+            for (String c : candidates) {
+                ok = probe(c);
+                if (ok != null) break;
+            }
+            final String chosen = ok;
+            runOnUiThread(() -> {
+                if (chosen != null) {
+                    saveActive(chosen);
+                    load(chosen);
+                } else {
+                    Toast.makeText(MainActivity.this,
+                            "服务器连不上：请确认电脑服务在运行、手机已开 ZeroTier，或点『设置』检查地址",
+                            Toast.LENGTH_LONG).show();
+                    load(candidates.get(0)); // 保留明确的网络错误页，便于自查
+                }
+            });
+        }, "qms-probe").start();
+    }
+
+    private void addCandidate(List<String> list, String url) {
+        String u = normalizeUrl(url);
+        if (!TextUtils.isEmpty(u) && validUrl(u) && !list.contains(u)) list.add(u);
+    }
+
+    /** 轻量探测：GET /api/app/version，2.5 秒超时；服务端有任何 HTTP 响应即视为可达 */
+    private String probe(String base) {
+        if (TextUtils.isEmpty(base)) return null;
+        HttpURLConnection c = null;
+        try {
+            URL u = new URL(base + "/api/app/version");
+            c = (HttpURLConnection) u.openConnection();
+            c.setConnectTimeout(2500);
+            c.setReadTimeout(2500);
+            c.setRequestMethod("GET");
+            c.setUseCaches(false);
+            int code = c.getResponseCode();
+            if (code > 0 && code < 500) return base;
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) c.disconnect();
+        }
+        return null;
+    }
+
+    private String normalizeUrl(String s) {
+        String u = s == null ? "" : s.trim();
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        return u;
+    }
+
+    private boolean validUrl(String u) {
+        return u.startsWith("http://") || u.startsWith("https://");
     }
 
     private void load(String url) {
         web.setVisibility(View.VISIBLE);
         setupPanel.setVisibility(View.GONE);
         web.loadUrl(url);
+        // 每次进入应用异步检查更新，失败静默降级，不阻塞页面加载
+        UpdateManager.check(this, url);
     }
 
     private void showSetup() {
         web.setVisibility(View.GONE);
         setupPanel.setVisibility(View.VISIBLE);
-        String url = getSavedUrl();
-        if (!TextUtils.isEmpty(url)) edtUrl.setText(url);
+        edtUrl.setText(getSavedUrl());
+        edtWan.setText(getSavedWanUrl());
     }
 
     private String getSavedUrl() {
         return getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_URL, "");
+    }
+
+    private String getSavedWanUrl() {
+        return getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_URL_WAN, "");
+    }
+
+    private String getActiveUrl() {
+        return getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_URL_ACTIVE, "");
+    }
+
+    private void saveActive(String url) {
+        getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+                .putString(KEY_URL_ACTIVE, url).apply();
     }
 
     @Override

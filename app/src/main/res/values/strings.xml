@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">品质录入</string>
     <string name="hint_server">输入厂内服务器地址</string>
-    <string name="hint_example">例如 http://192.168.1.50:8765</string>
+    <string name="hint_example">厂内地址，例如 http://192.168.1.227:8765</string>
+    <string name="hint_wan_example">例如 https://qms.example.com 或 http://公网IP:8765</string>
     <string name="btn_connect">连接并进入</string>
     <string name="settings">设置地址</string>
     <string name="reload">刷新</string>
