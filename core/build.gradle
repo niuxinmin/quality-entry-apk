@@ -3,6 +3,7 @@ plugins {
 }
 
 android {
+    namespace 'net.kaaass.zerotierfix.core'
     compileSdkVersion rootProject.ext.compileSdkVersion
 
     defaultConfig {
@@ -21,8 +22,15 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // JNI Java 类（com.zerotier.sdk.*）来自 ZeroTierOne 源码的 java/src
+    sourceSets {
+        main {
+            java.srcDirs = ['../externals/core/java/src']
+        }
     }
 
     externalNativeBuild {
