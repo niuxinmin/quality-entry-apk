@@ -1,26 +1,51 @@
-# 品质录入系统 - 安卓客户端（WebView 壳）
+<h1 align="center">
+  <img src="https://github.com/kaaass/ZerotierFix/blob/master/app/src/main/ic_launcher-playstore.png?raw=true" alt="Zerotier Fix" width="200">
+  <br>Zerotier Fix<br>
+</h1>
 
-把厂内品质录入系统装进安卓 App。数据仍存在厂内电脑，App 只负责显示和录入。
+<h4 align="center">An unofficial Zerotier Android client patched from official client.</h4>
 
-## 特点
-- 首次打开输入服务器地址，保存在手机本地，以后自动进入
-- 顶部"设置"可随时改地址，"刷新"可重新加载
-- 支持拍照 / 选图上传附件
-- 允许局域网 HTTP 明文访问
+<p align="center">
+  <img src="screenshots/main.png" alt="main" width="150"/>
+  <img src="screenshots/peers.png" alt="peers" width="150"/>
+  <img src="screenshots/moons.png" alt="moons" width="150"/>
+</p>
 
-## 云端编译（无需本机 Android SDK）
-1. 把本目录所有文件上传到一个 GitHub 仓库（public 或 private 均可）
-2. push 到 main/master 分支后，Actions 自动编译
-3. 编译完成有两种取件方式：
-   - Actions 页面下方的 Artifacts：`品质录入系统-APK`
-   - Releases 页面：`品质录入系统.apk`（可直接在手机浏览器下载）
+<p align="center">
+    <a href="https://github.com/kaaass/ZerotierFix/actions/workflows/build-app.yml">
+        <img src="https://github.com/kaaass/ZerotierFix/actions/workflows/build-app.yml/badge.svg" alt="Build APP"/>
+    </a>
+</p>
 
-## 本机编译（需 Android SDK）
-- JDK 17 + Android SDK Platform 34 + Build Tools
-- 命令行执行 `./gradlew assembleDebug`
-- 产物：`app/build/outputs/apk/debug/app-debug.apk`
+## Features
 
-## 目录说明
-- `app/src/main/java/com/quality/qms/MainActivity.java` - 主逻辑（地址配置、WebView、文件上传）
-- `app/src/main/AndroidManifest.xml` - 权限声明
-- `.github/workflows/build-apk.yml` - 云端自动编译配置
+- Self-hosted Moon Support
+- Add custom planet config via file and URL
+- View peers list
+- Chinese translation
+
+## Download
+
+Check [Releases page](https://github.com/kaaass/ZerotierFix/releases) for latest version.
+
+If you want to try the nightly build, you can download it from [GitHub Actions](https://github.com/kaaass/ZerotierFix/actions/workflows/build-app.yml?query=branch%3Amaster).
+But please note that the nightly build may be **BUGGY** and **UNSTABLE**.
+
+## Copyright
+
+The code for this repository is based on the reverse engineering of the official Android client. The
+original author is Grant Limberg (glimberg@gmail.com). See [AUTHORS.md](https://github.com/zerotier/ZeroTierOne/blob/master/AUTHORS.md#primary-authors) for more details.
+
+- Zerotier JNI Sdk is located in git submodule `externals/core`
+- Original Android client code is located in `net.kaaass.zerotierfix` (renamed from `com.zerotier.one`)
+- App logo is a trademark of `ZeroTier, Inc.` and made by myself. 
+
+
+## Roadmap
+
+- [X] Add moon config persistent & file config
+- [x] Add peer list view
+- [x] Support planet config
+- [x] Replace pre-built JNI library
+- [x] Rewrite & update UI to fit Material Design
+- [ ] *WIP* Rewrite whole APP in v2
