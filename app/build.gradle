@@ -49,6 +49,11 @@ android {
         coreLibraryDesugaringEnabled true
     }
 
+    // AGP 8 默认不再生成 BuildConfig，底座代码依赖它
+    buildFeatures {
+        buildConfig true
+    }
+
     configurations {
         all {
             exclude module: 'httpclient'
