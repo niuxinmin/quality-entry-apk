@@ -70,7 +70,6 @@ public class MainActivity extends Activity {
     private WebView web;
     private LinearLayout setupPanel;
     private android.widget.ScrollView setupScroll;
-    private TextView ztStatus;
     private EditText edtUrl;
     private EditText edtWan;
     private ValueCallback<Uri[]> filePathCallback;
@@ -163,14 +162,6 @@ public class MainActivity extends Activity {
         root.addView(setupScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // 联网状态条：一眼看出 VPN 授权 / ZT 连接 / 服务器探测处于哪一步
-        ztStatus = new TextView(this);
-        ztStatus.setTextSize(11);
-        ztStatus.setTextColor(0xFF555555);
-        ztStatus.setBackgroundColor(0xFFF2F4F8);
-        ztStatus.setPadding(dp(12), dp(4), dp(12), dp(4));
-        root.addView(ztStatus, 1, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         updateZtStatus("正在准备安全连接…");
 
         setContentView(root);
@@ -195,9 +186,9 @@ public class MainActivity extends Activity {
     }
 
     private void updateZtStatus(String s) {
+        // 界面联网状态条已按要求移除，仅保留诊断日志（排查时仍可从 trace 查看联网步骤）
         runOnUiThread(() -> {
             try {
-                if (ztStatus != null) ztStatus.setText("联网状态：" + s);
                 CrashLogger.trace(MainActivity.this, "STATUS: " + s);
             } catch (Throwable ignored) {
             }
