@@ -69,6 +69,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private LinearLayout setupPanel;
+    private android.widget.ScrollView setupScroll;
     private TextView ztStatus;
     private EditText edtUrl;
     private EditText edtWan;
@@ -155,7 +156,11 @@ public class MainActivity extends Activity {
         root.addView(buildToolbar());
         root.addView(web, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        root.addView(setupPanel, new LinearLayout.LayoutParams(
+        // 设置面板放进 ScrollView：小屏也能滚动到字体大小等底部选项
+        setupScroll = new android.widget.ScrollView(this);
+        setupScroll.addView(setupPanel, new android.widget.ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(setupScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // 联网状态条：一眼看出 VPN 授权 / ZT 连接 / 服务器探测处于哪一步
@@ -584,7 +589,7 @@ public class MainActivity extends Activity {
 
     private void load(String url) {
         web.setVisibility(View.VISIBLE);
-        setupPanel.setVisibility(View.GONE);
+        setupScroll.setVisibility(View.GONE);
         web.loadUrl(url);
         // 每次进入应用异步检查更新，失败静默降级，不阻塞页面加载
         UpdateManager.check(this, url);
@@ -592,7 +597,7 @@ public class MainActivity extends Activity {
 
     private void showSetup() {
         web.setVisibility(View.GONE);
-        setupPanel.setVisibility(View.VISIBLE);
+        setupScroll.setVisibility(View.VISIBLE);
         edtUrl.setText(getSavedUrl());
         edtWan.setText(getSavedWanUrl());
     }
