@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private static final String KEY_URL = "server_url";        // 厂内 WiFi 地址
     private static final String KEY_URL_WAN = "server_url_wan"; // 外网/移动数据地址（ZeroTier）
     private static final String KEY_URL_ACTIVE = "server_url_active"; // 上次连通的地址
+    private static final String KEY_FONT_SCALE = "font_scale";        // 字体大小档位（百分比，100=标准）
     private static final int REQ_FILE = 1001;
     private static final int REQ_CAMERA_PERM = 1002;
     private static final int REQ_VPN = 1003;
@@ -122,6 +123,32 @@ public class MainActivity extends Activity {
         btn.setLayoutParams(bp);
         btn.setOnClickListener(v -> connect());
         setupPanel.addView(btn);
+
+        // 字体大小设置：小 / 标准 / 大 / 特大，即时生效并持久化
+        android.widget.TextView fontLabel = new android.widget.TextView(this);
+        fontLabel.setText("字体大小（点击即时生效，自动保存）");
+        fontLabel.setTextSize(14);
+        fontLabel.setTextColor(0xFF333333);
+        fontLabel.setPadding(dp(2), dp(18), 0, dp(6));
+        setupPanel.addView(fontLabel);
+
+        LinearLayout fontRow = new LinearLayout(this);
+        fontRow.setOrientation(LinearLayout.HORIZONTAL);
+        int[] scales = {85, 100, 115, 130};
+        String[] fontNames = {"小", "标准", "大", "特大"};
+        for (int i = 0; i < scales.length; i++) {
+            final int scale = scales[i];
+            Button fb = new Button(this);
+            fb.setText(fontNames[i]);
+            fb.setTextSize(13);
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            fp.leftMargin = i == 0 ? 0 : dp(6);
+            fb.setLayoutParams(fp);
+            fb.setOnClickListener(v -> setFontScale(scale));
+            fontRow.addView(fb);
+        }
+        setupPanel.addView(fontRow);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -308,7 +335,24 @@ public class MainActivity extends Activity {
         Button setting = toolbarBtn("设置");
         setting.setOnClickListener(v -> showSetup());
         bar.addView(setting);
+
+        // 退出登录：网页顶栏已隐藏，退出入口并入原生工具栏
+        Button logout = toolbarBtn("退出");
+        logout.setOnClickListener(v -> logout());
+        bar.addView(logout);
         return bar;
+    }
+
+    /** 清除本地登录态并回到登录页（网页端 doLogout 会清 token + 调后端退出） */
+    private void logout() {
+        try {
+            web.evaluateJavascript(
+                "(function(){try{if(typeof doLogout==='function'){doLogout();return;}}catch(e){}}" +
+                "try{localStorage.removeItem('qms_token');}catch(e){}location.reload();})()", null);
+        } catch (Throwable t) {
+            web.reload();
+        }
+        Toast.makeText(this, "已退出登录", Toast.LENGTH_SHORT).show();
     }
 
     private Button toolbarBtn(String text) {
@@ -332,6 +376,8 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(true);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
+        // 应用用户选择的字体大小（setTextZoom 按百分比缩放网页文字）
+        try { s.setTextZoom(getFontScale()); } catch (Throwable ignored) {}
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setUserAgentString(s.getUserAgentString() + " QMSAndroid/1.0");
         CookieManager.getInstance().setAcceptCookie(true);
@@ -549,6 +595,20 @@ public class MainActivity extends Activity {
         setupPanel.setVisibility(View.VISIBLE);
         edtUrl.setText(getSavedUrl());
         edtWan.setText(getSavedWanUrl());
+    }
+
+    /** 读取字体缩放百分比（默认 100=标准） */
+    private int getFontScale() {
+        return getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt(KEY_FONT_SCALE, 100);
+    }
+
+    /** 设置字体缩放：即时生效 + 持久化，下次启动自动应用 */
+    private void setFontScale(int scale) {
+        getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_FONT_SCALE, scale).apply();
+        try { web.getSettings().setTextZoom(scale); } catch (Throwable ignored) {}
+        String label = scale == 85 ? "小" : scale == 100 ? "标准" : scale == 115 ? "大" : "特大";
+        Toast.makeText(this, "字体已设为：" + label, Toast.LENGTH_SHORT).show();
     }
 
     private String getSavedUrl() {
