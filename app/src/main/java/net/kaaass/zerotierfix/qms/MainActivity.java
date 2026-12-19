@@ -248,6 +248,14 @@ public class MainActivity extends Activity {
             lastNetKind = kind;
             if (changed && !"NONE".equals(kind)) autoReprobe();
         } catch (Throwable ignored) {}
+        // 每次打开/切回 APP 强制检查更新：清退避、多候选地址重试，确保发布新版后能自动升级
+        try {
+            java.util.List<String> urls = new java.util.ArrayList<>();
+            addCandidate(urls, getActiveUrl());
+            addCandidate(urls, getSavedUrl());
+            addCandidate(urls, getSavedWanUrl());
+            UpdateManager.checkForced(this, urls.toArray(new String[0]));
+        } catch (Throwable ignored) {}
     }
 
     @Override
@@ -721,8 +729,14 @@ public class MainActivity extends Activity {
         web.setVisibility(View.VISIBLE);
         setupScroll.setVisibility(View.GONE);
         web.loadUrl(url);
-        // 每次进入应用异步检查更新，失败静默降级，不阻塞页面加载
-        UpdateManager.check(this, url);
+        // 每次进入应用异步检查更新，失败静默降级，不阻塞页面加载；候选地址依次尝试
+        try {
+            java.util.List<String> urls = new java.util.ArrayList<>();
+            addCandidate(urls, url);
+            addCandidate(urls, getSavedUrl());
+            addCandidate(urls, getSavedWanUrl());
+            UpdateManager.check(this, urls.toArray(new String[0]));
+        } catch (Throwable ignored) { UpdateManager.check(this, url); }
     }
 
     private void showSetup() {

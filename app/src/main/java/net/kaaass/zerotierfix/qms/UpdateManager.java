@@ -84,22 +84,41 @@ public final class UpdateManager {
     /** 网络类型：无网络 / WiFi(含以太网/VPN) / 移动数据 / 其它可用 */
     private enum NetType { NONE, WIFI, MOBILE, OTHER }
 
-    /** 异步检查；注册网络监听；任何异常都不影响现有功能。 */
-    public static void check(final Activity activity, final String serverUrl) {
-        if (activity == null || serverUrl == null || serverUrl.isEmpty()) return;
+    /** 异步检查；注册网络监听；任何异常都不影响现有功能。可传多个候选地址。 */
+    public static void check(final Activity activity, final String... servers) {
+        checkInternal(activity, false, servers);
+    }
+
+    /**
+     * 强制检查：每次打开/切回 APP 调用，清除退避与冷却，并在多个候选地址间依次尝试。
+     * 解决"更新机制在但被退避卡住/当前地址不通就没检查其它地址"导致手机停在旧版本的问题。
+     */
+    public static void checkForced(final Activity activity, final String... servers) {
+        checkInternal(activity, true, servers);
+    }
+
+    private static void checkInternal(final Activity activity, final boolean forced, final String[] servers) {
+        if (activity == null || servers == null || servers.length == 0) return;
         final Context ctx = activity.getApplicationContext();
         registerNetworkCallback(ctx);
         final SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
         File partial = new File(updateDir(ctx), TMP_NAME);
         boolean resumable = partial.exists();
-        if (now < sp.getLong(KEY_FAIL_NEXT, 0) && !resumable) return;
-        if (now - sp.getLong(KEY_LAST_CHECK, 0) < CHECK_INTERVAL && !resumable) return;
+        if (forced) {
+            // 每次打开强制检查：清掉失败退避与冷却，让更新检查真正执行
+            sp.edit().putLong(KEY_FAIL_NEXT, 0).putInt(KEY_FAIL_VERSION, 0)
+                    .putInt(KEY_FAIL_COUNT, 0).apply();
+            Log.i(TAG, "forced update check on resume");
+        } else {
+            if (now < sp.getLong(KEY_FAIL_NEXT, 0) && !resumable) return;
+            if (now - sp.getLong(KEY_LAST_CHECK, 0) < CHECK_INTERVAL && !resumable) return;
+        }
         sp.edit().putLong(KEY_LAST_CHECK, now).apply();
         if (!CHECKING.compareAndSet(false, true)) return;
         new Thread(() -> {
             try {
-                runCheck(ctx, serverUrl, sp);
+                runCheck(ctx, servers, sp);
             } catch (Throwable t) {
                 Log.w(TAG, "update check failed", t);
                 sp.edit().putString(KEY_STATE, "error").apply();
@@ -191,7 +210,7 @@ public final class UpdateManager {
         }
     }
 
-    private static void runCheck(Context ctx, String server, SharedPreferences sp) throws Exception {
+    private static void runCheck(Context ctx, String[] servers, SharedPreferences sp) throws Exception {
         // 1) 网络预检：无任何网络时不下载，稍后重试
         NetType net = netType(ctx);
         if (net == NetType.NONE) {
@@ -201,15 +220,32 @@ public final class UpdateManager {
             return;
         }
 
-        // 2) 拉取版本清单（后台下发指令）
-        HttpURLConnection conn = open(server + "/api/app/version", CHECK_READ_TIMEOUT, CONNECT_TIMEOUT);
-        int code = conn.getResponseCode();
-        if (code != 200) { conn.disconnect(); return; }
-        String body = readAll(conn.getInputStream());
-        conn.disconnect();
+        // 2) 拉取版本清单（后台下发指令）：在候选地址间依次尝试，任一拿到即用
+        String body = null;
+        String server = null;
+        for (String s : servers) {
+            if (s == null || s.trim().isEmpty()) continue;
+            HttpURLConnection conn = null;
+            try {
+                conn = open(s + "/api/app/version", CHECK_READ_TIMEOUT, CONNECT_TIMEOUT);
+                int code = conn.getResponseCode();
+                if (code != 200) continue;
+                String b = readAll(conn.getInputStream());
+                JSONObject tmp = new JSONObject(b);
+                if (!tmp.optBoolean("ok", false)) continue;
+                if (tmp.optJSONObject("data") == null) continue;
+                body = b;
+                server = s;
+                break;
+            } catch (Throwable t) {
+                Log.i(TAG, "version check failed on " + s + ": " + t.getMessage());
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+        if (body == null || server == null) return;
 
         JSONObject root = new JSONObject(body);
-        if (!root.optBoolean("ok", false)) return;
         JSONObject d = root.optJSONObject("data");
         if (d == null) return;
 
