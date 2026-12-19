@@ -10,7 +10,6 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.net.ConnectivityManager;
-import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.net.Uri;
@@ -206,8 +205,8 @@ public class MainActivity extends Activity {
             NetworkRequest req = new NetworkRequest.Builder()
                     .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build();
             netCb = new ConnectivityManager.NetworkCallback() {
-                @Override public void onAvailable(Network network) { onNetChanged(); }
-                @Override public void onLost(Network network) { onNetChanged(); }
+                @Override public void onAvailable(android.net.Network network) { onNetChanged(); }
+                @Override public void onLost(android.net.Network network) { onNetChanged(); }
             };
             cm.registerNetworkCallback(req, netCb);
         } catch (Throwable ignored) {}
