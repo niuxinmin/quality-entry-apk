@@ -9,6 +9,10 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.net.VpnService;
 import android.os.Build;
@@ -60,6 +64,7 @@ public class MainActivity extends Activity {
     private static final String KEY_URL_WAN = "server_url_wan"; // 外网/移动数据地址（ZeroTier）
     private static final String KEY_URL_ACTIVE = "server_url_active"; // 上次连通的地址
     private static final String KEY_FONT_SCALE = "font_scale";        // 字体大小档位（百分比，100=标准）
+    private static final String KEY_TOKEN = "qms_token_global";       // 登录 token 原生托管（跨地址/跨网络共享，解决 localStorage 按 origin 隔离）
     private static final int REQ_FILE = 1001;
     private static final int REQ_CAMERA_PERM = 1002;
     private static final int REQ_VPN = 1003;
@@ -74,6 +79,12 @@ public class MainActivity extends Activity {
     private EditText edtWan;
     private ValueCallback<Uri[]> filePathCallback;
     private Uri cameraUri;
+
+    // 跨网络自动重连：网络类型变化/从后台回来时，若当前地址不可达则自动重新探测
+    private ConnectivityManager.NetworkCallback netCb;
+    private String lastNetKind = "";
+    private long lastAutoReprobe = 0;
+    private static final long REPROBE_COOLDOWN = 6000L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -183,6 +194,90 @@ public class MainActivity extends Activity {
 
         // 界面先稳定显示，再后台请求 VPN / 启动 ZeroTier；任何异常都不拖累录入页
         web.postDelayed(this::ensureZt, 500);
+        registerNetWatcher();
+    }
+
+    /** 监听网络类型变化：WiFi <-> 移动数据 <-> 无网络，切回可用网络后自动重探测 */
+    private void registerNetWatcher() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            lastNetKind = currentNetKind(cm);
+            NetworkRequest req = new NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build();
+            netCb = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) { onNetChanged(); }
+                @Override public void onLost(Network network) { onNetChanged(); }
+            };
+            cm.registerNetworkCallback(req, netCb);
+        } catch (Throwable ignored) {}
+    }
+
+    private void onNetChanged() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            String kind = currentNetKind(cm);
+            if (kind.equals(lastNetKind)) return;   // 类型没变，忽略
+            lastNetKind = kind;
+            CrashLogger.trace(this, "NET_CHANGED -> " + kind);
+            if ("NONE".equals(kind)) return;
+            autoReprobe();
+        } catch (Throwable ignored) {}
+    }
+
+    /** 当前网络类型（粗分：WIFI / MOBILE / VPN / NONE） */
+    private String currentNetKind(ConnectivityManager cm) {
+        try {
+            android.net.NetworkInfo ni = cm.getActiveNetworkInfo();
+            if (ni == null || !ni.isConnected()) return "NONE";
+            int t = ni.getType();
+            if (t == ConnectivityManager.TYPE_WIFI) return "WIFI";
+            if (t == ConnectivityManager.TYPE_MOBILE) return "MOBILE";
+            if (t == ConnectivityManager.TYPE_VPN) return "VPN";
+            return "OTHER";
+        } catch (Throwable e) { return "NONE"; }
+    }
+
+    /** 从后台回到前台：若网络类型变了或当前地址不可达，自动重探测 */
+    @Override
+    protected void onResume() {
+        super.onResume();
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            String kind = currentNetKind(cm);
+            boolean changed = !kind.equals(lastNetKind);
+            lastNetKind = kind;
+            if (changed && !"NONE".equals(kind)) autoReprobe();
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    protected void onDestroy() {
+        try {
+            if (netCb != null) {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) cm.unregisterNetworkCallback(netCb);
+            }
+        } catch (Throwable ignored) {}
+        super.onDestroy();
+    }
+
+    /** 是否属于网络类错误码（连接超时/主机不可达/连接被拒/超时/连接关闭/代理等） */
+    private boolean isNetworkError(int code) {
+        return code == -1 || code == -2 || code == -3 || code == -4 || code == -5
+                || code == -6 || code == -7 || code == -8;
+    }
+
+    /** 自动重探测：加冷却时间避免频繁重载打断操作；仅当当前地址确实不可达时才切换 */
+    private void autoReprobe() {
+        long now = System.currentTimeMillis();
+        if (now - lastAutoReprobe < REPROBE_COOLDOWN) return;
+        final String cur = getActiveUrl();
+        new Thread(() -> {
+            if (!TextUtils.isEmpty(cur) && probe(cur) != null) return;  // 当前地址仍可用，不动
+            lastAutoReprobe = System.currentTimeMillis();
+            runOnUiThread(this::pickAndLoad);
+        }, "qms-autoreprobe").start();
     }
 
     private void updateZtStatus(String s) {
@@ -341,6 +436,9 @@ public class MainActivity extends Activity {
 
     /** 清除本地登录态并回到登录页（网页端 doLogout 会清 token + 调后端退出） */
     private void logout() {
+        // 同时清除原生托管的 token，否则换网络后会被 JS Bridge 兜底恢复、导致退不干净
+        try { getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_TOKEN, "").apply(); }
+        catch (Throwable ignored) {}
         try {
             web.evaluateJavascript(
                 "(function(){try{if(typeof doLogout==='function'){doLogout();return;}}catch(e){}}" +
@@ -377,6 +475,23 @@ public class MainActivity extends Activity {
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setUserAgentString(s.getUserAgentString() + " QMSAndroid/1.0");
         CookieManager.getInstance().setAcceptCookie(true);
+        try { CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true); } catch (Throwable ignored) {}
+
+        // 原生托管登录 token：localStorage 按 origin(地址)隔离，换 WiFi/ZeroTier 会换地址导致读不到 token。
+        // 通过 JS 桥把 token 存到 SharedPreferences（与地址无关），任意 origin 下都能恢复登录态。
+        wv.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface
+            public String getToken() {
+                try { return getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_TOKEN, ""); }
+                catch (Throwable e) { return ""; }
+            }
+            @android.webkit.JavascriptInterface
+            public void setToken(String t) {
+                try { getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+                        .putString(KEY_TOKEN, t == null ? "" : t).apply(); }
+                catch (Throwable ignored) {}
+            }
+        }, "QmsBridge");
 
         wv.setWebViewClient(new WebViewClient() {
             @Override
@@ -391,8 +506,33 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                // 低版本兜底：网络类错误时自动换地址重试
+                if (isNetworkError(errorCode)) {
+                    CrashLogger.trace(MainActivity.this, "WEB_ERR " + errorCode + " " + failingUrl);
+                    autoReprobe();
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, android.webkit.WebResourceRequest request,
+                                        android.webkit.WebResourceError error) {
+                if (error == null) return;
+                // 仅处理主框架的网络类错误，忽略子资源与缓存类错误，避免误触发重载
+                try {
+                    if (request.isForMainFrame() && isNetworkError(error.getErrorCode())) {
+                        CrashLogger.trace(MainActivity.this, "WEB_ERR2 " + error.getErrorCode()
+                                + " " + (request.getUrl() == null ? "" : request.getUrl().toString()));
+                        autoReprobe();
+                    }
+                } catch (Throwable ignored) {}
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 setTitle("品质录入系统");
+                // token 恢复由前端 getToken() 通过 QmsBridge 兜底完成（Bridge 在 loadUrl 前已注入，
+                // 时序早于页面启动脚本），这里无需再注入，避免把 token 拼进 JS 字符串。
             }
         });
 
