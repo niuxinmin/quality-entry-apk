@@ -95,70 +95,124 @@ public class MainActivity extends Activity {
 
         setupPanel = new LinearLayout(this);
         setupPanel.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(24);
-        setupPanel.setPadding(pad, pad, pad, pad);
+        setupPanel.setBackgroundColor(0xFFF4F6FA);
+        int pad = dp(16);
+        setupPanel.setPadding(pad, pad, pad, dp(28));
 
+        // ===== 顶部：应用标题 + 版本卡片 =====
+        LinearLayout headCard = card(0xFFFFFFFF, 18);
+        android.widget.TextView appTitle = new android.widget.TextView(this);
+        appTitle.setText("品质数据录入系统");
+        appTitle.setTextSize(19);
+        appTitle.setTextColor(0xFF1A1A1A);
+        appTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        headCard.addView(appTitle);
+        android.widget.TextView appSub = new android.widget.TextView(this);
+        appSub.setText("安全连接 · 数据存于厂内电脑");
+        appSub.setTextSize(12);
+        appSub.setTextColor(0xFF8A94A6);
+        appSub.setPadding(0, dp(3), 0, 0);
+        headCard.addView(appSub);
+        // 版本徽章（动态读取，见 appVersionText()）
+        android.widget.TextView verBadge = new android.widget.TextView(this);
+        verBadge.setText("版本 " + appVersionText());
+        verBadge.setTextSize(12);
+        verBadge.setTextColor(0xFF0052D9);
+        verBadge.setBackgroundColor(0xFFE8F0FF);
+        verBadge.setPadding(dp(10), dp(5), dp(10), dp(5));
+        LinearLayout.LayoutParams vb = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vb.topMargin = dp(10);
+        verBadge.setLayoutParams(vb);
+        headCard.addView(verBadge);
+        setupPanel.addView(headCard);
+
+        // ===== 说明卡片 =====
+        LinearLayout tipCard = card(0xFFEAF2FF, 14);
         android.widget.TextView tip = new android.widget.TextView(this);
-        tip.setText("品质数据录入系统\n\n本应用已内置 ZeroTier，任何网络都能连接厂内。\n厂内 WiFi 填第一个；外网地址已自动预置，一般无需改。\n每次打开会自动选能连通的那个，数据仍在厂内电脑。");
-        tip.setTextSize(15);
-        tip.setPadding(0, 0, 0, dp(20));
-        setupPanel.addView(tip);
+        tip.setText("本应用已内置 ZeroTier，任何网络都能连厂内。\n" +
+                "厂内 WiFi 用第一个地址；外网 / 流量用第二个地址（已预置）。\n" +
+                "每次打开自动选能连通的，一般无需修改。");
+        tip.setTextSize(13);
+        tip.setTextColor(0xFF3A4A63);
+        tip.setLineSpacing(dp(3), 1f);
+        tipCard.addView(tip);
+        setupPanel.addView(tipCard);
 
+        // ===== 地址设置卡片 =====
+        LinearLayout addrCard = card(0xFFFFFFFF, 18);
+        addrCard.addView(sectionLabel("① 厂内 WiFi 地址"));
         edtUrl = new EditText(this);
         edtUrl.setHint(getString(R.string.hint_example));
         edtUrl.setSingleLine(true);
         edtUrl.setTextSize(15);
+        edtUrl.setTextColor(0xFF1A1A1A);
+        edtUrl.setBackgroundResource(android.R.drawable.edit_text);
         edtUrl.setPadding(dp(12), dp(12), dp(12), dp(12));
-        setupPanel.addView(edtUrl);
+        addrCard.addView(edtUrl);
 
-        android.widget.TextView wanLabel = new android.widget.TextView(this);
-        wanLabel.setText("外网 / 任意网络地址（选填，公网域名或穿透地址）");
-        wanLabel.setTextSize(13);
-        wanLabel.setPadding(dp(4), dp(14), 0, dp(6));
-        setupPanel.addView(wanLabel);
-
+        addrCard.addView(sectionLabel("② 外网 / 任意网络地址（流量 · ZeroTier · 公网域名）"));
         edtWan = new EditText(this);
         edtWan.setHint(getString(R.string.hint_wan_example));
         edtWan.setSingleLine(true);
         edtWan.setTextSize(15);
+        edtWan.setTextColor(0xFF1A1A1A);
+        edtWan.setBackgroundResource(android.R.drawable.edit_text);
         edtWan.setPadding(dp(12), dp(12), dp(12), dp(12));
-        setupPanel.addView(edtWan);
+        addrCard.addView(edtWan);
+        setupPanel.addView(addrCard);
 
+        // ===== 连接按钮（蓝色主按钮）=====
         Button btn = new Button(this);
         btn.setText(R.string.btn_connect);
         btn.setTextSize(16);
+        btn.setTextColor(0xFFFFFFFF);
+        btn.setBackgroundColor(0xFF0052D9);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bp.topMargin = dp(16);
+        bp.bottomMargin = dp(4);
         btn.setLayoutParams(bp);
         btn.setOnClickListener(v -> connect());
         setupPanel.addView(btn);
 
-        // 字体大小设置：小 / 标准 / 大 / 特大，即时生效并持久化
-        android.widget.TextView fontLabel = new android.widget.TextView(this);
-        fontLabel.setText("字体大小（点击即时生效，自动保存）");
-        fontLabel.setTextSize(14);
-        fontLabel.setTextColor(0xFF333333);
-        fontLabel.setPadding(dp(2), dp(18), 0, dp(6));
-        setupPanel.addView(fontLabel);
-
+        // ===== 字体大小卡片 =====
+        LinearLayout fontCard = card(0xFFFFFFFF, 18);
+        fontCard.addView(sectionLabel("字体大小（点击即时生效，自动保存）"));
         LinearLayout fontRow = new LinearLayout(this);
         fontRow.setOrientation(LinearLayout.HORIZONTAL);
         int[] scales = {85, 100, 115, 130};
         String[] fontNames = {"小", "标准", "大", "特大"};
+        int cur = getFontScale();
         for (int i = 0; i < scales.length; i++) {
             final int scale = scales[i];
             Button fb = new Button(this);
             fb.setText(fontNames[i]);
             fb.setTextSize(13);
+            boolean active = (scale == cur);
+            fb.setTextColor(active ? 0xFFFFFFFF : 0xFF0052D9);
+            fb.setBackgroundColor(active ? 0xFF0052D9 : 0xFFE8F0FF);
             LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             fp.leftMargin = i == 0 ? 0 : dp(6);
             fb.setLayoutParams(fp);
-            fb.setOnClickListener(v -> setFontScale(scale));
+            fb.setOnClickListener(v -> { setFontScale(scale); refreshFontButtons(fontRow, scales); });
             fontRow.addView(fb);
         }
-        setupPanel.addView(fontRow);
+        fontCard.addView(fontRow);
+        setupPanel.addView(fontCard);
+
+        // ===== 底部版本信息 =====
+        android.widget.TextView footVer = new android.widget.TextView(this);
+        footVer.setText("软件版本 " + appVersionText());
+        footVer.setTextSize(12);
+        footVer.setTextColor(0xFF9AA5B5);
+        footVer.setGravity(android.view.Gravity.CENTER);
+        LinearLayout.LayoutParams fv = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fv.topMargin = dp(18);
+        footVer.setLayoutParams(fv);
+        setupPanel.addView(footVer);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -758,6 +812,56 @@ public class MainActivity extends Activity {
         try { web.getSettings().setTextZoom(scale); } catch (Throwable ignored) {}
         String label = scale == 85 ? "小" : scale == 100 ? "标准" : scale == 115 ? "大" : "特大";
         Toast.makeText(this, "字体已设为：" + label, Toast.LENGTH_SHORT).show();
+    }
+
+    /** 刷新字体按钮选中态（点选后高亮当前档位） */
+    private void refreshFontButtons(LinearLayout row, int[] scales) {
+        if (row == null) return;
+        int cur = getFontScale();
+        for (int i = 0; i < row.getChildCount() && i < scales.length; i++) {
+            android.widget.Button fb = (android.widget.Button) row.getChildAt(i);
+            boolean active = (scales[i] == cur);
+            fb.setTextColor(active ? 0xFFFFFFFF : 0xFF0052D9);
+            fb.setBackgroundColor(active ? 0xFF0052D9 : 0xFFE8F0FF);
+        }
+    }
+
+    /** 圆角卡片容器（白色/浅色背景 + 内边距 + 底部间距） */
+    private LinearLayout card(int bg, int padDp) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+        gd.setColor(bg);
+        gd.setCornerRadius(dp(12));
+        c.setBackground(gd);
+        c.setPadding(dp(padDp), dp(padDp), dp(padDp), dp(padDp));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        c.setLayoutParams(lp);
+        return c;
+    }
+
+    /** 分区小标题（蓝色加粗） */
+    private android.widget.TextView sectionLabel(String text) {
+        android.widget.TextView t = new android.widget.TextView(this);
+        t.setText(text);
+        t.setTextSize(13);
+        t.setTextColor(0xFF0052D9);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setPadding(dp(2), dp(4), 0, dp(8));
+        return t;
+    }
+
+    /** APP 版本文本：从 PackageManager 动态读取，形如 v2.0.11 (16) */
+    private String appVersionText() {
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager()
+                    .getPackageInfo(getPackageName(), 0);
+            return "v" + pi.versionName + " (" + pi.versionCode + ")";
+        } catch (Throwable t) {
+            return "v2.0.11 (16)";
+        }
     }
 
     private String getSavedUrl() {
